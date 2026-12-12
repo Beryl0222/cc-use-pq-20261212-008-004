@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { assess } from "../src/lesson/review.js";
+import { issue, verify } from "../src/custody/snapshot.js";
+import { certifyPacket, studyPacket } from "../src/custody/transcript.js";
+import { logs, project } from "./fixtures.js";
+
+const sample = project();
+const coarse = logs(sample.sources, 16384);
+const fine = logs(sample.sources, 1);
+assert.deepEqual(assess(coarse, "training", 180), assess(fine, "training", 180));
+const receipt = issue(coarse, "training", 180);
+assert.ok(receipt);
+assert.deepEqual(verify(fine, receipt), { valid: true });
+const output = studyPacket(coarse, receipt, 16_000);
+assert.equal(output.ready, true);
+assert.equal(certifyPacket(Buffer.from(output.xml), receipt).valid, true);
+assert.equal(studyPacket(fine, receipt, output.bytes - 1).ready, false);
+const missing = logs({ ...sample.sources, field: [sample.capture, { ...sample.sky, from: 111 }] }, 2);
+const next = assess(missing, "training", 180);
+assert.equal(next.status, "pending");
+assert.equal(issue(missing, "training", 180), null);
+console.log(JSON.stringify({ coarseEqualsFine: true, accepted: receipt.material.length, receipt: receipt.digest, bytes: output.bytes, partial: next.status }));
