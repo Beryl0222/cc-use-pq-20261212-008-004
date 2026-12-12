@@ -2,7 +2,7 @@ import { open } from "node:fs/promises";
 import { constants } from "node:fs";
 import { count, code } from "../observations/schema.js";
 import { limits } from "../xml/tokenizer.js";
-import { DocumentStream } from "../xml/ledger-reader.js";
+import { DocumentStream, type ParsedLog } from "../xml/ledger-reader.js";
 import { archive } from "../observations/archive.js";
 
 export async function scanFile(path: string, cap: number, consume: (value: Buffer) => void, blockSize: number) {
@@ -34,12 +34,12 @@ export async function scanFile(path: string, cap: number, consume: (value: Buffe
   }
 }
 
-export async function workspace(files: string[], size: number) {
+export async function readWorkspaceLogs(files: string[], size: number) {
   if (!files.length || files.length > 32) {
     throw new RangeError("supply one to thirty-two station sources");
   }
   const known = new Set();
-  const docs = [];
+  const logs: ParsedLog[] = [];
   let cap: number = limits.collection;
   for (const entry of files) {
     const split = entry.indexOf("=");
@@ -53,9 +53,40 @@ export async function workspace(files: string[], size: number) {
     known.add(name);
     const input = new DocumentStream(name);
     cap -= await scanFile(entry.slice(split + 1), Math.min(cap, limits.stream), chunk => input.feed(chunk), size);
-    docs.push(input.finish());
+    logs.push(input.finish());
   }
-  return archive(docs);
+  return logs;
+}
+
+export async function workspace(files: string[], size: number) {
+  return archive(await readWorkspaceLogs(files, size));
+}
+
+export async function readSegment(path: string, start: number, end: number, consume: (value: Buffer) => void,
+  blockSize: number): Promise<number> {
+  count(start, 0, limits.stream - 1, "segment start");
+  count(end, start + 1, limits.stream, "segment end");
+  count(blockSize, 1, 131072, "read size");
+  const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const context = await handle.stat({ bigint: true });
+    if (!context.isFile()) {
+      throw new RangeError("evidence file outside size or type limit");
+    }
+    let pos = start;
+    while (pos < end) {
+      const reader = Buffer.alloc(Math.min(blockSize, end - pos));
+      const { bytesRead } = await handle.read(reader, 0, reader.length, pos);
+      if (!bytesRead) {
+        throw new RangeError("evidence was truncated while reading");
+      }
+      consume(reader.subarray(0, bytesRead));
+      pos += bytesRead;
+    }
+    return end - start;
+  } finally {
+    await handle.close();
+  }
 }
 
 export async function loadBytes(path: string, cap: number) {

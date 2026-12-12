@@ -121,6 +121,45 @@ export function verify(collection: Collection, raw: unknown) {
   return { valid: false as const, reason: now ? "snapshot witnesses have changed" : "review is no longer definitive" };
 }
 
+/**
+ * Check a receipt held from before an interruption against the reanchored
+ * collection. A receipt issued from the completed head stays valid when the
+ * resumed stream reproduces the same witnesses at the same byte positions;
+ * newly appended material cannot invalidate what was already reviewed.
+ */
+export function receiptAnchor(collection: Collection, raw: unknown) {
+  let saved;
+  try {
+    saved = parse(raw);
+  } catch (error) {
+    if (!(error instanceof RangeError)) {
+      throw error;
+    }
+    return { valid: false as const, reason: error.message };
+  }
+  const current = new Map<string, Original>();
+  const all = [...collection.values.values(), ...Array.from(collection.conflicts.values()).flat()];
+  for (const reference of dedup(all.flatMap(row => row.witnesses))) {
+    current.set(reference.origin + "/" + reference.ordinal, reference);
+  }
+  const missing: Original[] = [];
+  const changed: Original[] = [];
+  for (const line of saved.witnesses) {
+    const found = current.get(line.origin + "/" + line.ordinal);
+    if (!found) {
+      missing.push(line);
+    } else if (JSON.stringify(found) !== JSON.stringify(line)) {
+      changed.push(line);
+    }
+  }
+  if (missing.length || changed.length) {
+    return { valid: false as const, reason: "held receipt no longer matches the reanchored originals",
+      missing, changed, digest: saved.digest };
+  }
+  return { valid: true as const, digest: saved.digest, session: saved.session,
+    witnesses: saved.witnesses.length };
+}
+
 export function proofReport(input: Collection, raw: unknown, limit: number) {
   count(limit, 1, 200, "proof row limit");
   const saved = parse(raw);

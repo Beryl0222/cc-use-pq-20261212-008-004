@@ -7,8 +7,9 @@ import { instructorWindows, learnerHistory, sourceDependencies } from "./lesson/
 import { assess } from "./lesson/review.js";
 import { classReport, differences, instrumentReport } from "./lesson/registry.js";
 import { loadBytes, loadReceipt, workspace } from "./custody/read-files.js";
-import { issue, proofReport, verify } from "./custody/snapshot.js";
+import { issue, proofReport, receiptAnchor, verify } from "./custody/snapshot.js";
 import { certifyPacket, studyPacket } from "./custody/transcript.js";
+import { resumeWorkspace } from "./custody/resume.js";
 import { limits } from "./xml/tokenizer.js";
 
 const help = [
@@ -22,6 +23,7 @@ const help = [
   "class CHUNK CLASS AT LIMIT STATION=FILE...",
   "instrument CHUNK SCOPE FIRST LAST MAX STATION=FILE...",
   "save CHUNK SESSION AT RECEIPT STATION=FILE...",
+  "resume CHUNK STATION HEAD CONTINUATION RECEIPT SESSION AT STATION=FILE...",
   "verify CHUNK RECEIPT STATION=FILE...",
   "evidence CHUNK RECEIPT MAX STATION=FILE...",
   "send CHUNK RECEIPT BYTES STATION=FILE...",
@@ -65,6 +67,26 @@ export async function command(params: string[]) {
   }
   if (action === "intake") {
     return sourceStatus(await read(args.slice(1)), num(args[0], "limit", 1, 200));
+  }
+  if (action === "resume") {
+    const station = code(args[0]);
+    const headPath = argument(args, 1);
+    const continuationPath = argument(args, 2);
+    const receiptPath = argument(args, 3);
+    const session = code(args[4]);
+    const at = num(args[5], "time");
+    const companions = args.slice(6);
+    const resumed = await resumeWorkspace({ station, headPath, continuationPath }, companions, size);
+    if (!resumed.collection) {
+      const output: import("./custody/resume.js").ResumeCommandResult = {
+        resume: resumed.report, heldReceipt: null, finalReceipt: null };
+      return output;
+    }
+    const held = receiptAnchor(resumed.collection, await loadReceipt(receiptPath));
+    const final = issue(resumed.collection, session, at);
+    const output: import("./custody/resume.js").ResumeCommandResult = {
+      resume: resumed.report, heldReceipt: held, finalReceipt: final };
+    return output;
   }
   if (action === "verify" || action === "evidence" || action === "send") {
     const input = await loadReceipt(argument(args, 0));

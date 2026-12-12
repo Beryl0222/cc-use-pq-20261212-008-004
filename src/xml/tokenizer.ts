@@ -225,4 +225,73 @@ export class Tokenizer {
     }
     return this.at;
   }
+
+  /** Absolute byte position reached so far. */
+  position() {
+    return this.at;
+  }
+
+  /**
+   * Start of the tag currently being assembled, when the stream stopped in a
+   * tag (or tag-discard) stage. Lets a resume rewind to an unfinished opener.
+   */
+  pendingTagFrom() {
+    return (this.stage === "tag" || this.stage === "discard-tag") ? this.from : null;
+  }
+
+  /**
+   * Reset the parser to the text stage with an empty carry at a given global
+   * position. Used when an in-flight record is re-sent from its opener: all
+   * partial tag/text state from the broken head is discarded while the
+   * surrounding document state (root flags, ordinal) is retained by the
+   * document reader.
+   */
+  resetToText(at: number) {
+    this.stage = "text";
+    this.used = 0;
+    this.from = at;
+    this.at = at;
+    this.quote = 0;
+  }
+
+  /** Internal parser position captured at a confirmed token boundary. */
+  checkpoint(): TokenizerCheckpoint {
+    return {
+      carry: Buffer.from(this.carry.subarray(0, this.used)),
+      used: this.used,
+      from: this.from,
+      at: this.at,
+      quote: this.quote,
+      stage: this.stage,
+      finished: this.finished,
+      exceeded: this.exceeded,
+    };
+  }
+
+  /**
+   * Rewind the parser to a checkpoint taken while reading the interrupted
+   * head. Feeding bytes after the verified overlap then continues exactly as
+   * if the original bytes had arrived without a break.
+   */
+  restore(saved: TokenizerCheckpoint) {
+    saved.carry.copy(this.carry, 0);
+    this.used = saved.used;
+    this.from = saved.from;
+    this.at = saved.at;
+    this.quote = saved.quote;
+    this.stage = saved.stage;
+    this.finished = saved.finished;
+    this.exceeded = saved.exceeded;
+  }
+}
+
+export interface TokenizerCheckpoint {
+  carry: Buffer;
+  used: number;
+  from: number;
+  at: number;
+  quote: number;
+  stage: "text" | "tag" | "discard-text" | "discard-tag";
+  finished: boolean;
+  exceeded: boolean;
 }
